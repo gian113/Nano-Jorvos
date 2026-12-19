@@ -1,0 +1,8 @@
+# Only PyTorch is needed. Version 2.0 or newer (the attention code uses
+# torch.nn.functional.scaled_dot_product_attention).
+#
+# On a machine without a GPU, install the smaller CPU-only build FIRST:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+# and then this file is already satisfied:
+#   pip install -r requirements.txt
+torch>=2.0
