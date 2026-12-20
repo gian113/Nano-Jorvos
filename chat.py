@@ -4,10 +4,11 @@ chat.py -- talk to the model in the terminal.
     python chat.py
 
 Commands inside the chat:
-    /teach    give the bot a new example (a prompt and the reply you want)
-    /retrain  quick fine-tune on the corpus, then reload the new weights
-    /help     list commands
-    /quit     leave (Ctrl+D works too)
+    /teach          give the bot a new example (a prompt and the reply you want)
+    /learn <topic>  look the topic up on Wikipedia and offer it as a new example
+    /retrain        quick fine-tune on the corpus, then reload the new weights
+    /help           list commands
+    /quit           leave (Ctrl+D works too)
 
 The model sees one message at a time, wrapped in the same format as the corpus:
 
@@ -26,12 +27,14 @@ from config import Config
 from model import load_checkpoint
 from tokenizer import CharTokenizer
 from train import train_model
+from wiki import WikiError, lookup
 
 HELP = """Commands:
-  /teach    add a new example (prompt + ideal reply) to the corpus
-  /retrain  fine-tune on the corpus, then reload the updated model
-  /help     show this help
-  /quit     leave (Ctrl+D also works)"""
+  /teach          add a new example (prompt + ideal reply) to the corpus
+  /learn <topic>  look a topic up on Wikipedia and offer it as a new example
+  /retrain        fine-tune on the corpus, then reload the updated model
+  /help           show this help
+  /quit           leave (Ctrl+D also works)"""
 
 
 def build_prompt(user_text):
@@ -44,7 +47,7 @@ def clean_line(text):
     return " ".join(text.split())
 
 
-def generate_reply(model, tok, cfg, user_text, temperature, top_k, max_new_tokens=200):
+def generate_reply(model, tok, cfg, user_text, temperature, top_k, max_new_tokens=250):
     ids = tok.encode(build_prompt(user_text))
     idx = torch.tensor([ids], dtype=torch.long, device=cfg.device)
     out = model.generate(
@@ -73,6 +76,16 @@ def append_example(path, prompt, reply):
         f.write(f"{padding}User: {prompt}\nBot: {reply}\n\n")
 
 
+def save_example(cfg, tok, prompt, reply):
+    """Write one example to data/corpus.txt and data/taught.txt (used by /teach and /learn)."""
+    odd = tok.unknown_chars(prompt + reply)
+    if odd:
+        print(f"  Note: these characters are not in the vocabulary and will become '?': {''.join(odd)}")
+    append_example(cfg.corpus_path, prompt, reply)
+    append_example(cfg.taught_path, prompt, reply)
+    print("  Saved to the corpus. Type /retrain to make the model learn it.")
+
+
 def teach(cfg, tok):
     """Ask for a prompt and an ideal reply, then save them. Returns 1 if saved, else 0."""
     prompt = clean_line(input("  Prompt (what the user says): "))
@@ -80,12 +93,43 @@ def teach(cfg, tok):
     if not prompt or not reply:
         print("  Cancelled: both a prompt and a reply are needed.")
         return 0
-    odd = tok.unknown_chars(prompt + reply)
-    if odd:
-        print(f"  Note: these characters are not in the vocabulary and will become '?': {''.join(odd)}")
-    append_example(cfg.corpus_path, prompt, reply)
-    append_example(cfg.taught_path, prompt, reply)
-    print("  Saved to the corpus. Type /retrain to make the model learn it.")
+    save_example(cfg, tok, prompt, reply)
+    return 1
+
+
+def learn(cfg, tok, topic):
+    """Look `topic` up on Wikipedia, show what was found, and save it if you agree.
+
+    Nothing is saved until you say yes, and the model itself does not change until
+    you also run /retrain. Returns 1 if an example was saved, else 0.
+    """
+    topic = clean_line(topic) or clean_line(input("  Topic to look up: "))
+    if not topic:
+        print("  Cancelled.")
+        return 0
+
+    print(f"  Searching Wikipedia for '{topic}'...")
+    try:
+        title, answer = lookup(topic)
+    except WikiError as e:
+        print(f"  {e}")
+        return 0
+
+    question = f"What is {title}?"       # you can reword it below, e.g. "Who is ...?"
+    print(f"  Found:    {title}")
+    print(f"  Question: {question}")
+    print(f"  Answer:   {answer}")
+    choice = input("  Save this example? [y]es / [n]o / [e]dit (reword it): ").strip().lower()
+
+    if choice in ("e", "edit"):
+        # Pressing Enter keeps the suggestion shown in brackets.
+        question = clean_line(input(f"  Question [{question}]: ")) or question
+        answer = clean_line(input(f"  Answer [{answer}]: ")) or answer
+    elif choice not in ("y", "yes"):
+        print("  Not saved.")
+        return 0
+
+    save_example(cfg, tok, question, answer)
     return 1
 
 
@@ -132,6 +176,11 @@ def main():
         elif text == "/teach":
             try:
                 taught_since_retrain += teach(cfg, tok)
+            except (EOFError, KeyboardInterrupt):
+                print("\n  Cancelled.")
+        elif text == "/learn" or text.startswith("/learn "):
+            try:
+                taught_since_retrain += learn(cfg, tok, text[len("/learn"):])
             except (EOFError, KeyboardInterrupt):
                 print("\n  Cancelled.")
         elif text == "/retrain":

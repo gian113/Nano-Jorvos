@@ -10,10 +10,11 @@ tiny-slm/
 ├── tokenizer.py     character-level tokenizer with <unk>, saved as JSON
 ├── model.py         the Transformer: attention, MLP, blocks, generate()
 ├── train.py         train from scratch, or fine-tune an existing checkpoint
-├── chat.py          terminal chatbot with /teach and /retrain
+├── chat.py          terminal chatbot with /teach, /learn and /retrain
+├── wiki.py          Wikipedia lookup used by /learn (standard library only)
 ├── data/
 │   ├── corpus.txt   seed conversations (grows when you /teach)
-│   └── taught.txt   created by /teach; only the examples you taught
+│   └── taught.txt   created by /teach and /learn; only the examples you added
 ├── checkpoints/     model.pt and tokenizer.json appear here after training
 └── requirements.txt
 ```
@@ -131,6 +132,40 @@ What happens behind the scenes:
 
 If a taught reply is not picked up after one `/retrain`, run it again, or teach a
 few paraphrases of the same question (the model matches wording closely).
+
+### Learn from Wikipedia: `/learn <topic>`
+
+```
+You: /learn black holes
+  Searching Wikipedia for 'black holes'...
+  Found:    Black hole
+  Question: What is Black hole?
+  Answer:   A black hole is a region of spacetime where gravity is so strong that nothing can escape it.
+  Save this example? [y]es / [n]o / [e]dit (reword it): e
+  Question [What is Black hole?]: What is a black hole?
+  Answer [A black hole is a region of spacetime where gravity is so strong that nothing can escape it.]:
+  Saved to the corpus. Type /retrain to make the model learn it.
+```
+
+(The wording above is illustrative; the real answer comes from Wikipedia.)
+
+What it does: searches Wikipedia, takes the best matching article's summary, keeps the
+**first sentence** (cleaned to plain ASCII, with bracketed asides and `[1]` marks removed,
+trimmed to about 200 characters), and offers it as a `User: ...` / `Bot: ...` example.
+Nothing is saved until you answer `y` or `e`, and the model does not change until you
+run `/retrain`, exactly like `/teach`.
+
+- It needs internet access on the machine running `chat.py`. It needs no extra packages.
+- Before first use, open `wiki.py` and put your own contact (an email or project URL)
+  into `USER_AGENT`; Wikimedia asks every program to identify itself.
+- Check the preview. The search can pick the wrong article, long sentences get trimmed
+  at a comma and can read oddly, and the default question is always "What is ...?", so
+  use `e` to change it to "Who is ...?" and so on. Pressing Enter at an edit prompt keeps
+  the suggestion in brackets.
+- Ambiguous pages ("Mercury may refer to...") are skipped automatically, and the next
+  search result is tried instead.
+- Wikipedia text is licensed CC BY-SA. Keep that in mind if you share `data/corpus.txt`
+  or a model trained on it.
 
 Other commands: `/help`, `/quit` (or Ctrl+D).
 
